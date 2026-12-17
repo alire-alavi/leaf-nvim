@@ -39,6 +39,11 @@ nvim --headless --clean -u NONE --cmd "set rtp^=." -l tests/e2e.lua
 | `:LeafToggle [file]`  | Open, or close it if it's already open / you're in it         |
 | `:LeafClose [file]`   | Close the preview                                             |
 
+No global keys are mapped by default. Use the `<Plug>` mappings
+`<Plug>(leaf-preview)`, `<Plug>(leaf-toggle)` and `<Plug>(leaf-close)`, e.g.
+`vim.keymap.set("n", "<leader>mp", "<Plug>(leaf-toggle)")`.
+Run `:checkhealth leaf` to verify your setup.
+
 Inside the preview, `q` (leaf) or `<C-q>` closes the tab. When `watch = true`, the
 preview refreshes every time you `:w` the source file.
 

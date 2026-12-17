@@ -1,5 +1,7 @@
 *leaf.txt*  Preview markdown with the leaf CLI in a clean tab
 
+                                                              *leaf* *leaf-nvim*
+
 ==============================================================================
 CONTENTS                                                       *leaf-contents*
 
@@ -33,6 +35,16 @@ Requirements: Neovim >= 0.10 and `leaf` on $PATH.
     preview tab.
 
 Inside the preview, `q` (leaf's own quit) or <C-q> closes the tab.
+
+                                                               *leaf-mappings*
+No global keys are mapped. Bind the <Plug> mappings instead: >lua
+    vim.keymap.set("n", "<leader>mp", "<Plug>(leaf-toggle)")
+<
+    <Plug>(leaf-preview)    same as |:LeafPreview|
+    <Plug>(leaf-toggle)     same as |:LeafToggle|
+    <Plug>(leaf-close)      same as |:LeafClose|
+
+Run `:checkhealth leaf` to verify the setup.
 
 ==============================================================================
 3. CONFIGURATION                                                 *leaf-config*
