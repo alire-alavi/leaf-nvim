@@ -1,4 +1,4 @@
-*leaf.txt*  Preview markdown with the leaf CLI in a clean tab
+*leaf.txt*  Preview markdown with the leaf CLI in a clean window
 
                                                               *leaf* *leaf-nvim*
 
@@ -7,50 +7,81 @@ CONTENTS                                                       *leaf-contents*
 
   1. Introduction ............................ |leaf-intro|
   2. Commands ................................ |leaf-commands|
-  3. Configuration ........................... |leaf-config|
-  4. Lua API ................................. |leaf-api|
+  3. Layouts ................................. |leaf-layouts|
+  4. Mappings ................................ |leaf-mappings|
+  5. Configuration ........................... |leaf-config|
+  6. Lua API ................................. |leaf-api|
 
 ==============================================================================
 1. INTRODUCTION                                                   *leaf-intro*
 
-leaf-nvim opens the `leaf` terminal markdown viewer in a new tab with every
+leaf-nvim runs the `leaf` terminal markdown viewer in a window with every
 piece of editor chrome turned off (line numbers, sign/fold columns,
-cursorline, colorcolumn, spell, winbar). With `watch` enabled the preview
-reloads each time the source file is written.
+cursorline, colorcolumn, spell, winbar), either in a new tab or in a split
+beside the file. With `watch` enabled the preview reloads each time the
+source file is written.
 
 Requirements: Neovim >= 0.10 and `leaf` on $PATH.
+Run `:checkhealth leaf` to verify the setup.
 
 ==============================================================================
 2. COMMANDS                                                    *leaf-commands*
 
-:LeafPreview [file]                                             *:LeafPreview*
-    Open a preview tab for [file] or the current buffer. If a preview for
-    that file is already open, jump to it.
+:LeafPreview [layout] [file]                                    *:LeafPreview*
+    Open a preview for [file] or the current buffer, using [layout] or the
+    configured default (|leaf-layouts|). If a preview for that file is
+    already open, jump to it.
 
-:LeafToggle [file]                                               *:LeafToggle*
+:LeafToggle [layout] [file]                                      *:LeafToggle*
     Close the preview if it is open (or if you are in it), else open it.
 
 :LeafClose [file]                                                 *:LeafClose*
     Close the preview for [file], the current buffer, or the current
-    preview tab.
+    preview.
 
-Inside the preview, `q` (leaf's own quit) or <C-q> closes the tab.
+Inside the preview, `q` (leaf's own quit) or <C-q> closes it.
 
-                                                               *leaf-mappings*
+==============================================================================
+3. LAYOUTS                                                      *leaf-layouts*
+
+    tab               a new tab
+    split             a split on the side set by `split.direction`
+    right, left       a vertical split on that side of the current window
+    above (top)       a horizontal split above the current window
+    below (bottom)    a horizontal split below the current window
+
+The default is `mode` + `split.direction` (|leaf-config|). A [layout] given
+to a command, or `opts.layout` in the Lua API, overrides it for that call: >vim
+    :LeafPreview left
+    :LeafToggle tab notes.md
+<
+==============================================================================
+4. MAPPINGS                                                    *leaf-mappings*
+
 No global keys are mapped. Bind the <Plug> mappings instead: >lua
     vim.keymap.set("n", "<leader>mp", "<Plug>(leaf-toggle)")
 <
-    <Plug>(leaf-preview)    same as |:LeafPreview|
-    <Plug>(leaf-toggle)     same as |:LeafToggle|
-    <Plug>(leaf-close)      same as |:LeafClose|
-
-Run `:checkhealth leaf` to verify the setup.
+    <Plug>(leaf-preview)          |:LeafPreview| with the default layout
+    <Plug>(leaf-toggle)           |:LeafToggle| with the default layout
+    <Plug>(leaf-close)            |:LeafClose|
+    <Plug>(leaf-preview-tab)      preview in a new tab
+    <Plug>(leaf-preview-right)    preview in a split on the right
+    <Plug>(leaf-preview-left)     preview in a split on the left
+    <Plug>(leaf-preview-above)    preview in a split above
+    <Plug>(leaf-preview-below)    preview in a split below
 
 ==============================================================================
-3. CONFIGURATION                                                 *leaf-config*
+5. CONFIGURATION                                                 *leaf-config*
 
 Defaults: >lua
     require("leaf").setup({
+      mode = "tab",          -- "tab" (new tab) | "split" (same tab)
+      split = {
+        direction = "right", -- "right" | "left" | "above"/"top" | "below"/"bottom"
+        size = 0.5,          -- < 1: fraction of the current window
+                             -- >= 1: number of columns/rows
+        focus = true,        -- move the cursor into the preview
+      },
       cmd = "leaf",          -- executable
       watch = true,          -- leaf --watch: reload on save
       theme = nil,           -- leaf --theme <NAME>
@@ -60,12 +91,16 @@ Defaults: >lua
       save_before = true,    -- :write a modified buffer before previewing
     })
 <
-==============================================================================
-4. LUA API                                                          *leaf-api*
+With `split.focus = false` the cursor stays in the source file, so you can
+keep editing while the preview reloads on every |:write|.
 
-require("leaf").open({file})                                   *leaf.open()*
+==============================================================================
+6. LUA API                                                          *leaf-api*
+
+require("leaf").open({file}, {opts})                            *leaf.open()*
+require("leaf").toggle({file}, {opts})                        *leaf.toggle()*
 require("leaf").close({file})                                  *leaf.close()*
-require("leaf").toggle({file})                                 *leaf.toggle()*
     {file} is optional; defaults to the current buffer.
+    {opts} is optional: `{ layout = "tab" | "split" | "right" | ... }`.
 
  vim:tw=78:ts=8:ft=help:norl:
