@@ -9,28 +9,38 @@ local M = {}
 ---@field focus boolean             move the cursor into the preview
 
 ---@class LeafConfig
+---@field renderer "buffer"|"terminal"  native Neovim buffer, or the interactive leaf TUI
 ---@field mode "tab"|"split"    default layout: a new tab, or a split in the current tab
 ---@field split LeafSplitConfig
+---@field live boolean          buffer: re-render while typing (otherwise on :write)
+---@field debounce_ms integer   buffer: delay before a live re-render
+---@field colors boolean        buffer: use leaf's colors (false = attributes only, your colorscheme's colors)
+---@field keys {close: string|false}  buffer-local keys in the preview
 ---@field cmd string            leaf executable
----@field watch boolean         pass --watch so the preview reloads on save
 ---@field theme string|nil      --theme <NAME>
----@field width integer|nil     --width <N>
----@field extra_args string[]   any additional CLI args
+---@field width integer|nil     maximum render width
+---@field extra_args string[]   extra CLI args
 ---@field filetypes string[]    filetypes allowed to preview ({} = any)
----@field save_before boolean   write a modified buffer before opening the preview
+---@field watch boolean         terminal: pass --watch so leaf reloads on save
+---@field save_before boolean   terminal: write a modified buffer before opening
 M.config = {
+  renderer = "buffer",
   mode = "tab",
   split = {
     direction = "right",
     size = 0.5,
     focus = true,
   },
+  live = true,
+  debounce_ms = 150,
+  colors = true,
+  keys = { close = "q" },
   cmd = "leaf",
-  watch = true,
   theme = nil,
   width = nil,
   extra_args = {},
   filetypes = { "markdown", "markdown.mdx", "mdx" },
+  watch = true,
   save_before = true,
 }
 
@@ -63,18 +73,8 @@ local function resolve_layout(layout)
   return nil
 end
 
-local function build_cmd(file)
-  local c = M.config
-  local cmd = { c.cmd }
-  if c.watch then table.insert(cmd, "--watch") end
-  if c.theme then vim.list_extend(cmd, { "--theme", c.theme }) end
-  if c.width then vim.list_extend(cmd, { "--width", tostring(c.width) }) end
-  vim.list_extend(cmd, c.extra_args)
-  table.insert(cmd, file)
-  return cmd
-end
-
--- Strip all editor chrome from the preview window.
+-- Strip editor chrome from the preview window. Runs before `filetype=leaf`
+-- is set, so a `FileType leaf` autocmd can override any of these.
 local function make_clean(win)
   local wo = vim.wo[win]
   wo.number = false
@@ -132,19 +132,23 @@ end
 ---@param opts {layout: LeafLayout}|nil
 function M.open(arg, opts)
   opts = opts or {}
-  if vim.fn.executable(M.config.cmd) == 0 then
-    return notify("'" .. M.config.cmd .. "' not found in $PATH", vim.log.levels.ERROR)
+  local cfg = M.config
+  local terminal = cfg.renderer == "terminal"
+  if vim.fn.executable(cfg.cmd) == 0 then
+    return notify("'" .. cfg.cmd .. "' not found in $PATH", vim.log.levels.ERROR)
   end
   local mode, direction = resolve_layout(opts.layout)
   if not mode or (mode == "split" and not direction) then
-    return notify("unknown layout '" .. tostring(opts.layout or M.config.mode) .. "' (expected one of: "
+    return notify("unknown layout '" .. tostring(opts.layout or cfg.mode) .. "' (expected one of: "
       .. table.concat(M.layouts, ", ") .. ")", vim.log.levels.ERROR)
   end
   if not filetype_ok(arg) then
     return notify("not a markdown buffer (filetype=" .. vim.bo.filetype .. ")", vim.log.levels.WARN)
   end
 
-  if (not arg or arg == "") and M.config.save_before and vim.bo.modified then
+  -- The terminal renderer reads the file from disk; the buffer renderer
+  -- renders unsaved edits directly.
+  if terminal and (not arg or arg == "") and cfg.save_before and vim.bo.modified then
     vim.cmd("silent write")
   end
 
@@ -154,7 +158,7 @@ function M.open(arg, opts)
   local existing = preview_win(previews[file])
   if existing then
     vim.api.nvim_set_current_win(existing)
-    vim.cmd("startinsert")
+    if vim.bo[previews[file].buf].buftype == "terminal" then vim.cmd("startinsert") end
     return
   end
 
@@ -163,42 +167,39 @@ function M.open(arg, opts)
   vim.bo[buf].bufhidden = "wipe"
   local win = open_window(buf, mode, direction)
   make_clean(win)
-
-  local job_opts = {
-    cwd = vim.fn.fnamemodify(file, ":h"),
-    on_exit = function()
-      vim.schedule(function()
-        if previews[file] and previews[file].buf == buf then previews[file] = nil end
-        if vim.api.nvim_buf_is_valid(buf) then
-          -- Wiping the buffer closes its window (and its tab, in tab mode).
-          pcall(vim.api.nvim_buf_delete, buf, { force = true })
-        end
-      end)
-    end,
-  }
-  local job
-  if vim.fn.has("nvim-0.11") == 1 then
-    job_opts.term = true
-    job = vim.fn.jobstart(build_cmd(file), job_opts)
-  else
-    job = vim.fn.termopen(build_cmd(file), job_opts)
-  end
-  if job <= 0 then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
-    return notify("failed to start leaf", vim.log.levels.ERROR)
-  end
-
   pcall(vim.api.nvim_buf_set_name, buf, "leaf://" .. file)
-  vim.bo[buf].filetype = "leaf"
-  previews[file] = { buf = buf }
 
-  -- <C-q> in the preview closes it; leaf's own `q` also works.
-  vim.keymap.set({ "t", "n" }, "<C-q>", function() M.close(file) end,
-    { buffer = buf, desc = "Close leaf preview" })
-
-  if mode == "split" and not M.config.split.focus then
-    vim.api.nvim_set_current_win(source_win)
+  if terminal then
+    if not require("leaf.terminal").start(file, buf, cfg) then
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      return notify("failed to start leaf", vim.log.levels.ERROR)
+    end
   else
+    require("leaf.buffer").attach(file, buf, cfg)
+  end
+
+  previews[file] = { buf = buf }
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    buffer = buf,
+    once = true,
+    callback = function()
+      if previews[file] and previews[file].buf == buf then previews[file] = nil end
+    end,
+  })
+
+  local function close() M.close(file) end
+  if cfg.keys.close then
+    vim.keymap.set("n", cfg.keys.close, close, { buffer = buf, nowait = true, desc = "Close leaf preview" })
+  end
+  if terminal then
+    vim.keymap.set("t", "<C-q>", close, { buffer = buf, desc = "Close leaf preview" })
+  end
+
+  vim.bo[buf].filetype = "leaf"
+
+  if mode == "split" and not cfg.split.focus then
+    vim.api.nvim_set_current_win(source_win)
+  elseif terminal then
     vim.cmd("startinsert")
   end
 end
@@ -239,11 +240,15 @@ end
 ---@param opts LeafConfig|nil
 function M.setup(opts)
   M.config = vim.tbl_deep_extend("force", M.config, opts or {})
-  if M.config.mode ~= "tab" and M.config.mode ~= "split" then
-    notify("invalid mode '" .. tostring(M.config.mode) .. "' (expected 'tab' or 'split')", vim.log.levels.ERROR)
+  local c = M.config
+  if c.renderer ~= "buffer" and c.renderer ~= "terminal" then
+    notify("invalid renderer '" .. tostring(c.renderer) .. "' (expected 'buffer' or 'terminal')", vim.log.levels.ERROR)
   end
-  if not normalize_direction(M.config.split.direction) then
-    notify("invalid split.direction '" .. tostring(M.config.split.direction)
+  if c.mode ~= "tab" and c.mode ~= "split" then
+    notify("invalid mode '" .. tostring(c.mode) .. "' (expected 'tab' or 'split')", vim.log.levels.ERROR)
+  end
+  if not normalize_direction(c.split.direction) then
+    notify("invalid split.direction '" .. tostring(c.split.direction)
       .. "' (expected right, left, above/top or below/bottom)", vim.log.levels.ERROR)
   end
 end

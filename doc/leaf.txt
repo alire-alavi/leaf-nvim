@@ -1,4 +1,4 @@
-*leaf.txt*  Preview markdown with the leaf CLI in a clean window
+*leaf.txt*  Preview markdown rendered by the leaf engine
 
                                                               *leaf* *leaf-nvim*
 
@@ -7,19 +7,24 @@ CONTENTS                                                       *leaf-contents*
 
   1. Introduction ............................ |leaf-intro|
   2. Commands ................................ |leaf-commands|
-  3. Layouts ................................. |leaf-layouts|
-  4. Mappings ................................ |leaf-mappings|
-  5. Configuration ........................... |leaf-config|
-  6. Lua API ................................. |leaf-api|
+  3. Renderers ............................... |leaf-renderers|
+  4. Layouts ................................. |leaf-layouts|
+  5. Mappings ................................ |leaf-mappings|
+  6. Configuration ........................... |leaf-config|
+  7. Lua API ................................. |leaf-api|
 
 ==============================================================================
 1. INTRODUCTION                                                   *leaf-intro*
 
-leaf-nvim runs the `leaf` terminal markdown viewer in a window with every
-piece of editor chrome turned off (line numbers, sign/fold columns,
-cursorline, colorcolumn, spell, winbar), either in a new tab or in a split
-beside the file. With `watch` enabled the preview reloads each time the
-source file is written.
+leaf-nvim previews markdown rendered by the `leaf` engine. By default the
+preview is a normal, read-only Neovim buffer: leaf renders the markdown and
+the result, colors included, is shown as highlighted text. All your keymaps,
+motions, search, yank, visual mode and options work in it. It updates live
+as you type and re-wraps when the window is resized.
+
+The preview window has editor chrome turned off (line numbers, sign/fold
+columns, cursorline, colorcolumn, spell, winbar) and opens in a new tab or
+in a split beside the file.
 
 Requirements: Neovim >= 0.10 and `leaf` on $PATH.
 Run `:checkhealth leaf` to verify the setup.
@@ -39,10 +44,26 @@ Run `:checkhealth leaf` to verify the setup.
     Close the preview for [file], the current buffer, or the current
     preview.
 
-Inside the preview, `q` (leaf's own quit) or <C-q> closes it.
+`q` in the preview closes it (`keys.close`). In the terminal renderer,
+leaf's own `q` and <C-q> also close it.
 
 ==============================================================================
-3. LAYOUTS                                                      *leaf-layouts*
+3. RENDERERS                                                  *leaf-renderers*
+
+"buffer" (default)
+    Runs `leaf --inline ansi:<width>` on the buffer's current text and shows
+    the output in a `buftype=nofile`, `filetype=leaf` buffer. Unsaved edits
+    are rendered (`live`), the cursor/scroll position is kept on every
+    re-render, and leaf's colors are turned into highlight groups
+    (`colors = false` keeps only bold/italic/underline/strikethrough).
+
+"terminal"
+    Runs the interactive leaf TUI (`leaf --watch <file>`) in a terminal
+    buffer. You get leaf's own keys (TOC, find, ...) instead of Neovim's,
+    and it reloads when the file is written.
+
+==============================================================================
+4. LAYOUTS                                                      *leaf-layouts*
 
     tab               a new tab
     split             a split on the side set by `split.direction`
@@ -56,7 +77,7 @@ to a command, or `opts.layout` in the Lua API, overrides it for that call: >vim
     :LeafToggle tab notes.md
 <
 ==============================================================================
-4. MAPPINGS                                                    *leaf-mappings*
+5. MAPPINGS                                                    *leaf-mappings*
 
 No global keys are mapped. Bind the <Plug> mappings instead: >lua
     vim.keymap.set("n", "<leader>mp", "<Plug>(leaf-toggle)")
@@ -71,10 +92,11 @@ No global keys are mapped. Bind the <Plug> mappings instead: >lua
     <Plug>(leaf-preview-below)    preview in a split below
 
 ==============================================================================
-5. CONFIGURATION                                                 *leaf-config*
+6. CONFIGURATION                                                 *leaf-config*
 
 Defaults: >lua
     require("leaf").setup({
+      renderer = "buffer",   -- "buffer" | "terminal" (|leaf-renderers|)
       mode = "tab",          -- "tab" (new tab) | "split" (same tab)
       split = {
         direction = "right", -- "right" | "left" | "above"/"top" | "below"/"bottom"
@@ -82,20 +104,27 @@ Defaults: >lua
                              -- >= 1: number of columns/rows
         focus = true,        -- move the cursor into the preview
       },
+      live = true,           -- buffer: re-render while typing
+      debounce_ms = 150,     -- buffer: delay before a live re-render
+      colors = true,         -- buffer: use leaf's colors
+      keys = { close = "q" },-- preview keys; close = false maps nothing
       cmd = "leaf",          -- executable
-      watch = true,          -- leaf --watch: reload on save
       theme = nil,           -- leaf --theme <NAME>
-      width = nil,           -- leaf --width <N>
+      width = nil,           -- maximum render width
       extra_args = {},       -- extra CLI args
       filetypes = { "markdown", "markdown.mdx", "mdx" }, -- {} = any buffer
-      save_before = true,    -- :write a modified buffer before previewing
+      watch = true,          -- terminal: leaf --watch, reload on save
+      save_before = true,    -- terminal: :write before previewing
     })
 <
 With `split.focus = false` the cursor stays in the source file, so you can
-keep editing while the preview reloads on every |:write|.
+keep editing while the preview follows.
+
+The preview has `filetype=leaf`; window options set by the plugin can be
+overridden in a |FileType| autocmd for `leaf`.
 
 ==============================================================================
-6. LUA API                                                          *leaf-api*
+7. LUA API                                                          *leaf-api*
 
 require("leaf").open({file}, {opts})                            *leaf.open()*
 require("leaf").toggle({file}, {opts})                        *leaf.toggle()*
